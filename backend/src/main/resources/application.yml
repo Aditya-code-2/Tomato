@@ -1,0 +1,147 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: ${TOMCAT_MAX_THREADS:200}
+      min-spare: 20
+    accept-count: 100
+    max-connections: 8192
+
+spring:
+  application:
+    name: tomato-live
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/tomato_live?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&rewriteBatchedStatements=true}
+    username: ${DB_USERNAME:tomato}
+    password: ${DB_PASSWORD}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    hikari:
+      pool-name: tomato-hikari
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      leak-detection-threshold: 15000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          batch_size: 50
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+        default_batch_fetch_size: 32
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  data:
+    redis:
+      repositories:
+        enabled: false
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+      connect-timeout: 2s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+          max-wait: 1s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:tomato}
+    password: ${RABBITMQ_PASSWORD}
+    connection-timeout: 5s
+    listener:
+      simple:
+        auto-startup: ${DISPATCH_AMQP_ENABLED:true}
+        concurrency: 2
+        max-concurrency: 6
+        prefetch: 10
+        default-requeue-rejected: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,redis
+  health:
+    rabbit:
+      enabled: ${RABBITMQ_HEALTH_ENABLED:true}
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /docs
+    operations-sorter: method
+    tags-sorter: alpha
+    try-it-out-enabled: true
+
+tomato:
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:tomato-live}
+    access-token-ttl-minutes: ${JWT_ACCESS_TTL_MINUTES:15}
+    refresh-token-ttl-days: ${JWT_REFRESH_TTL_DAYS:7}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-requests-per-minute: ${RL_AUTH_RPM:60}
+    default-requests-per-minute: ${RL_DEFAULT_RPM:300}
+    location-requests-per-minute: ${RL_LOCATION_RPM:600}
+  rider:
+    stale-seconds: ${RIDER_STALE_SECONDS:60}
+    presence-ttl-seconds: ${RIDER_PRESENCE_TTL_SECONDS:90}
+    default-capacity: 2
+  dispatch:
+    offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
+    amqp:
+      enabled: ${DISPATCH_AMQP_ENABLED:true}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+    webhook-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
+  eval:
+    enabled: ${EVAL_HOOKS_ENABLED:false}
+    secret: ${EVAL_HOOKS_SECRET:}
+    max-actors-per-call: 500
+    jitter-min-meters: 40
+    jitter-max-meters: 1200
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-no-trace}] %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.tomato.live: INFO
+    org.flywaydb: INFO
