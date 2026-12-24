@@ -175,11 +175,19 @@ class Phase6OrderIntegrationTest {
         assertThat(outbox).hasSize(1);
         assertThat(outbox.get(0).getEventType()).isEqualTo("ORDER_READY");
 
-        // Illegal transition READY -> DELIVERED rejected
+        // Restaurant is forbidden from marking DELIVERED (RBAC enforced before state probing)
         mockMvc.perform(post("/api/orders/" + orderId + "/status")
                         .header("Authorization", "Bearer " + restToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"DELIVERED\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN_STATUS_TRANSITION"));
+
+        // Illegal backward transition READY -> ACCEPTED by authorized RESTAURANT rejected with 409
+        mockMvc.perform(post("/api/orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + restToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACCEPTED\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
 

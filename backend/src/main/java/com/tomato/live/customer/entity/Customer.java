@@ -63,9 +63,13 @@ public class Customer {
     public String getId() { return id; }
     public User getUser() { return user; }
     public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
     public String getDefaultAddress() { return defaultAddress; }
+    public void setDefaultAddress(String defaultAddress) { this.defaultAddress = defaultAddress; }
     public BigDecimal getDefaultLat() { return defaultLat; }
+    public void setDefaultLat(BigDecimal defaultLat) { this.defaultLat = defaultLat; }
     public BigDecimal getDefaultLng() { return defaultLng; }
+    public void setDefaultLng(BigDecimal defaultLng) { this.defaultLng = defaultLng; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

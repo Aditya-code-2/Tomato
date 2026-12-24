@@ -33,7 +33,9 @@ public final class AuthDtos {
 
     public record LoginRequest(
             @NotBlank @Email String email,
-            @NotBlank String password
+            @NotBlank String password,
+            // Optional portal role lock: when supplied, backend rejects cross-portal logins with 403
+            Role expectedRole
     ) {}
 
     public record RefreshRequest(

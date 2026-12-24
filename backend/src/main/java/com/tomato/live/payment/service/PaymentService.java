@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +56,7 @@ public class PaymentService {
     private final ObjectMapper objectMapper;
     private final Validator validator;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public PaymentService(WebhookSignatureVerifier signatureVerifier,
                           WebhookEventRepository webhookEventRepository,
@@ -65,7 +67,8 @@ public class PaymentService {
                           OutboxWriter outboxWriter,
                           ObjectMapper objectMapper,
                           Validator validator,
-                          Clock clock) {
+                          Clock clock,
+                          TransactionTemplate transactionTemplate) {
         this.signatureVerifier = signatureVerifier;
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
@@ -76,9 +79,9 @@ public class PaymentService {
         this.objectMapper = objectMapper;
         this.validator = validator;
         this.clock = clock;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional(noRollbackFor = {BadRequestException.class, ResourceNotFoundException.class})
     public PaymentDtos.WebhookAckResponse processWebhook(String signatureHeader, byte[] rawBody) {
         if (rawBody == null || rawBody.length == 0) {
             throw new BadRequestException("EMPTY_WEBHOOK_BODY", "Webhook request body must not be empty");
@@ -107,51 +110,62 @@ public class PaymentService {
         }
 
         String eventId = payload.id().trim();
-        Instant now = clock.instant();
-
-        // 3. Idempotent duplicate check (unique provider_event_id constraint backs concurrency races)
-        Optional<WebhookEvent> existingOpt = webhookEventRepository.findByProviderEventId(eventId);
-        if (existingOpt.isPresent()) {
-            WebhookEvent existing = existingOpt.get();
-            log.info("Duplicate webhook ignored idempotently: eventId={}, status={}",
-                    eventId, existing.getProcessStatus());
-            return new PaymentDtos.WebhookAckResponse(
-                    "already_processed",
-                    eventId,
-                    payload.data().orderId(),
-                    null,
-                    null
-            );
-        }
-
-        // Insert RECEIVED row first to claim the event ID atomically under concurrent retries
-        WebhookEvent event = new WebhookEvent(
-                IdGenerator.nextId(),
-                eventId,
-                payload.type().trim(),
-                truncate(signatureHeader, 255),
-                true,
-                rawJson,
-                WebhookProcessStatus.RECEIVED,
-                null,
-                now,
-                null
-        );
-        try {
-            webhookEventRepository.saveAndFlush(event);
-        } catch (DataIntegrityViolationException ex) {
-            log.info("Concurrent duplicate webhook detected for eventId={}", eventId);
-            return new PaymentDtos.WebhookAckResponse(
-                    "already_processed",
-                    eventId,
-                    payload.data().orderId(),
-                    null,
-                    null
-            );
-        }
-
         String orderId = payload.data().orderId().trim();
         String eventType = payload.type().trim();
+        Instant now = clock.instant();
+
+        // 3. Claim provider_event_id atomically in its OWN short transaction.
+        //    A unique-constraint collision rolls back only this claim tx — NEVER poisoning an outer tx.
+        String claimedWebhookRowId;
+        try {
+            claimedWebhookRowId = transactionTemplate.execute(status -> {
+                if (webhookEventRepository.findByProviderEventId(eventId).isPresent()) {
+                    return null;
+                }
+                WebhookEvent created = new WebhookEvent(
+                        IdGenerator.nextId(),
+                        eventId,
+                        eventType,
+                        truncate(signatureHeader, 255),
+                        true,
+                        rawJson,
+                        WebhookProcessStatus.RECEIVED,
+                        null,
+                        now,
+                        null
+                );
+                webhookEventRepository.saveAndFlush(created);
+                return created.getId();
+            });
+        } catch (DataIntegrityViolationException ex) {
+            log.info("Concurrent duplicate webhook detected for eventId={}", eventId);
+            return new PaymentDtos.WebhookAckResponse("already_processed", eventId, orderId, null, null);
+        }
+
+        if (claimedWebhookRowId == null) {
+            log.info("Duplicate webhook ignored idempotently: eventId={}", eventId);
+            return new PaymentDtos.WebhookAckResponse("already_processed", eventId, orderId, null, null);
+        }
+
+        // 4. Process business transition in a separate transaction (auditing failures cleanly).
+        try {
+            return transactionTemplate.execute(status ->
+                    applyWebhookEvent(claimedWebhookRowId, eventId, eventType, orderId, payload.data().amount(), now));
+        } catch (BadRequestException | ResourceNotFoundException ex) {
+            transactionTemplate.executeWithoutResult(status ->
+                    webhookEventRepository.findById(claimedWebhookRowId)
+                            .ifPresent(ev -> markEventFailed(ev, ex.getMessage(), now)));
+            throw ex;
+        }
+    }
+
+    private PaymentDtos.WebhookAckResponse applyWebhookEvent(String webhookRowId,
+                                                             String eventId,
+                                                             String eventType,
+                                                             String orderId,
+                                                             BigDecimal webhookAmount,
+                                                             Instant now) {
+        WebhookEvent event = webhookEventRepository.findById(webhookRowId).orElseThrow();
 
         if (!EVENT_SUCCEEDED.equals(eventType) && !EVENT_FAILED.equals(eventType)) {
             event.setProcessStatus(WebhookProcessStatus.IGNORED);
@@ -160,17 +174,12 @@ public class PaymentService {
             return new PaymentDtos.WebhookAckResponse("ignored", eventId, orderId, null, null);
         }
 
-        // 4. Lock order row for transactional consistency
+        // Lock order row for transactional consistency
         Order order = orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> {
-                    markEventFailed(event, "Order not found: " + orderId, now);
-                    return new ResourceNotFoundException("ORDER_NOT_FOUND", "Order not found for webhook");
-                });
+                .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Order not found for webhook"));
 
-        // 5. Validate exact monetary amount (500 == 500.00)
-        BigDecimal webhookAmount = payload.data().amount();
+        // Validate exact monetary amount (500 == 500.00)
         if (order.getTotalAmount().compareTo(webhookAmount) != 0) {
-            markEventFailed(event, "Amount mismatch: expected " + order.getTotalAmount() + ", got " + webhookAmount, now);
             throw new BadRequestException("PAYMENT_AMOUNT_MISMATCH",
                     "Webhook amount does not match order total");
         }

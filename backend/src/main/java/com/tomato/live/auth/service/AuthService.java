@@ -111,6 +111,17 @@ public class AuthService {
             throw new UnauthorizedException("INVALID_CREDENTIALS", "Invalid email or password");
         }
 
+        // Strict cross-portal isolation: prevent using credentials from one role on another role's portal.
+        if (request.expectedRole() != null && user.getRole() != request.expectedRole()) {
+            log.warn("Blocked cross-portal login attempt for email={} actualRole={} expectedRole={}",
+                    normalizedEmail, user.getRole(), request.expectedRole());
+            throw new ForbiddenException(
+                    "PORTAL_ROLE_MISMATCH",
+                    "This account is registered as " + user.getRole()
+                            + " and cannot sign in to the " + request.expectedRole() + " portal."
+            );
+        }
+
         String actorId = resolveActorId(user);
         return issueTokenPair(user, actorId, IdGenerator.nextId());
     }

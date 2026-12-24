@@ -116,6 +116,7 @@ public class Rider {
     public String getId() { return id; }
     public User getUser() { return user; }
     public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
     public int getCapacity() { return capacity; }
     public int getActiveDeliveries() { return activeDeliveries; }
     public int getReservedOffers() { return reservedOffers; }

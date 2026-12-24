@@ -35,6 +35,9 @@ public class OrderStateMachine {
                                    OrderStatus to,
                                    PaymentStatus paymentStatus,
                                    Role actorRole) {
+        // Check actor role permission first so unauthorized callers cannot probe order state.
+        validateActorPermission(from, to, actorRole);
+
         Set<OrderStatus> nextAllowed = ALLOWED_TRANSITIONS.getOrDefault(from, Set.of());
         if (!nextAllowed.contains(to)) {
             throw new ConflictException(
@@ -50,8 +53,6 @@ public class OrderStateMachine {
                     "Payment must succeed before an order can transition to ACCEPTED"
             );
         }
-
-        validateActorPermission(from, to, actorRole);
     }
 
     private void validateActorPermission(OrderStatus from, OrderStatus to, Role actorRole) {

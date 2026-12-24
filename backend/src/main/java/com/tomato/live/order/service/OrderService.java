@@ -37,10 +37,12 @@ import com.tomato.live.tracking.service.EtaService;
 import com.tomato.live.tracking.service.TrackingEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -81,6 +83,7 @@ public class OrderService {
     private final EtaService etaService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public OrderService(OrderRepository orderRepository,
                         CustomerRepository customerRepository,
@@ -96,7 +99,8 @@ public class OrderService {
                         TrackingEventPublisher trackingPublisher,
                         EtaService etaService,
                         ObjectMapper objectMapper,
-                        Clock clock) {
+                        Clock clock,
+                        TransactionTemplate transactionTemplate) {
         this.orderRepository = orderRepository;
         this.customerRepository = customerRepository;
         this.restaurantRepository = restaurantRepository;
@@ -112,9 +116,9 @@ public class OrderService {
         this.etaService = etaService;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @Transactional
     public OrderDtos.OrderResponse createOrder(UserPrincipal principal,
                                                OrderDtos.CreateOrderRequest request,
                                                String idempotencyKeyHeader) {
@@ -124,6 +128,40 @@ public class OrderService {
 
         String idemKey = normalizeIdempotencyKey(idempotencyKeyHeader);
         String requestHash = hashCreateRequest(request);
+
+        try {
+            return transactionTemplate.execute(status ->
+                    createOrderInTx(principal, request, idemKey, requestHash));
+        } catch (DataIntegrityViolationException ex) {
+            if (idemKey != null) {
+                // Losing thread in a concurrent Idempotency-Key race: read winner's committed response.
+                Optional<IdempotencyKey> winner = transactionTemplate.execute(status ->
+                        idempotencyKeyRepository.findByActorIdAndEndpointAndIdemKey(
+                                principal.actorId(), CREATE_ORDER_ENDPOINT, idemKey));
+                if (winner != null && winner.isPresent()) {
+                    IdempotencyKey key = winner.get();
+                    if (!key.getRequestHash().equals(requestHash)) {
+                        throw new ConflictException(
+                                "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD",
+                                "Idempotency-Key was already used with a different request payload"
+                        );
+                    }
+                    log.info("Idempotent concurrent replay for customer {} key {}", principal.actorId(), idemKey);
+                    return deserializeOrder(key.getResponseBody());
+                }
+                throw new ConflictException(
+                        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+                        "A request with this Idempotency-Key is currently being processed"
+                );
+            }
+            throw ex;
+        }
+    }
+
+    private OrderDtos.OrderResponse createOrderInTx(UserPrincipal principal,
+                                                    OrderDtos.CreateOrderRequest request,
+                                                    String idemKey,
+                                                    String requestHash) {
 
         // Idempotency replay / conflict check before mutating state
         if (idemKey != null) {
@@ -253,7 +291,7 @@ public class OrderService {
         OrderDtos.OrderResponse response = toOrderResponse(finalized);
 
         if (idemKey != null) {
-            idempotencyKeyRepository.save(new IdempotencyKey(
+            idempotencyKeyRepository.saveAndFlush(new IdempotencyKey(
                     IdGenerator.nextId(),
                     principal.actorId(),
                     idemKey,

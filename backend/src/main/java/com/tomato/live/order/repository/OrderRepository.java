@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -46,4 +47,35 @@ public interface OrderRepository extends JpaRepository<Order, String> {
     Page<Order> findByStatusOrderByCreatedAtDesc(OrderStatus status, Pageable pageable);
 
     Page<Order> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    /**
+     * Targeted dispatch metadata update avoiding detached-entity SELECT+merge
+     * after clearing the persistence context during atomic rider reservation.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE Order o
+            SET o.dispatchAttempts = :attempts,
+                o.currentRadiusM = :radiusM,
+                o.version = o.version + 1
+            WHERE o.id = :orderId
+            """)
+    int updateDispatchMetadata(@Param("orderId") String orderId,
+                               @Param("attempts") int attempts,
+                               @Param("radiusM") int radiusM);
+
+    long countByCustomerId(String customerId);
+    long countByCustomerIdAndStatus(String customerId, OrderStatus status);
+
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o WHERE o.customer.id = :customerId AND o.status = 'DELIVERED'")
+    java.math.BigDecimal sumDeliveredTotalByCustomerId(@Param("customerId") String customerId);
+
+    long countByAssignedRiderId(String riderId);
+    long countByAssignedRiderIdAndStatus(String riderId, OrderStatus status);
+
+    long countByRestaurantId(String restaurantId);
+    long countByRestaurantIdAndStatus(String restaurantId, OrderStatus status);
+
+    @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o WHERE o.restaurant.id = :restaurantId AND o.status = 'DELIVERED'")
+    java.math.BigDecimal sumDeliveredTotalByRestaurantId(@Param("restaurantId") String restaurantId);
 }

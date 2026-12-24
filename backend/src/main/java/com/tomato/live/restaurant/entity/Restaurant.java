@@ -71,12 +71,15 @@ public class Restaurant {
     public String getId() { return id; }
     public User getUser() { return user; }
     public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
     public BigDecimal getLat() { return lat; }
     public BigDecimal getLng() { return lng; }
     public int getAvgPrepMinutes() { return avgPrepMinutes; }
+    public void setAvgPrepMinutes(int avgPrepMinutes) { this.avgPrepMinutes = avgPrepMinutes; }
     public boolean isOpen() { return open; }
     public void setOpen(boolean open) { this.open = open; }
     public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -27,8 +27,11 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Core asynchronous dispatch engine.
@@ -121,6 +124,7 @@ public class DispatchService {
 
         double restLat = order.getRestaurant().getLat().doubleValue();
         double restLng = order.getRestaurant().getLng().doubleValue();
+        int currentAttempts = order.getDispatchAttempts();
 
         // Exclude riders who already rejected/expired for this order
         Set<String> excludedRiders = new HashSet<>(lockService.getRejectedRiders(orderId));
@@ -131,9 +135,22 @@ public class DispatchService {
             List<RedisGeoService.NearbyRider> nearby = redisGeoService
                     .findNearbyFreshRiders(restLat, restLng, radiusKm, CANDIDATE_LIMIT);
 
-            List<RankedCandidate> ranked = nearby.stream()
+            List<RedisGeoService.NearbyRider> eligible = nearby.stream()
                     .filter(n -> !excludedRiders.contains(n.riderId()))
-                    .map(n -> scoreCandidate(n, radiusKm))
+                    .toList();
+            if (eligible.isEmpty()) {
+                continue;
+            }
+
+            // Batch-load all candidate riders in 1 query (eliminates N+1 per-rider SELECTs!)
+            List<String> candidateIds = eligible.stream()
+                    .map(RedisGeoService.NearbyRider::riderId)
+                    .toList();
+            Map<String, Rider> ridersById = riderRepository.findAllById(candidateIds).stream()
+                    .collect(Collectors.toMap(Rider::getId, Function.identity()));
+
+            List<RankedCandidate> ranked = eligible.stream()
+                    .map(n -> scoreCandidate(n, ridersById.get(n.riderId()), radiusKm))
                     .filter(c -> c != null)
                     .sorted(Comparator.comparingDouble(RankedCandidate::score))
                     .toList();
@@ -142,20 +159,22 @@ public class DispatchService {
                 // 3. Canonical lock #2: atomic conditional capacity reservation in MySQL
                 int reserved = riderRepository.reserveOfferSlot(candidate.riderId());
                 if (reserved == 1) {
-                    Rider rider = riderRepository.findById(candidate.riderId()).orElseThrow();
                     Instant now = clock.instant();
                     Instant expiresAt = now.plusSeconds(properties.dispatch().offerTtlSeconds());
-                    int attempt = order.getDispatchAttempts() + 1;
+                    int attempt = currentAttempts + 1;
+                    int radiusM = (int) Math.round(radiusKm * 1000.0);
 
-                    order.setDispatchAttempts(attempt);
-                    order.setCurrentRadiusM((int) Math.round(radiusKm * 1000.0));
-                    orderRepository.save(order);
+                    // Targeted UPDATE avoids detached-entity SELECT+merge after clearAutomatically=true
+                    orderRepository.updateDispatchMetadata(orderId, attempt, radiusM);
+
+                    Order orderRef = orderRepository.getReferenceById(orderId);
+                    Rider riderRef = riderRepository.getReferenceById(candidate.riderId());
 
                     // 4. Protected by UNIQUE KEY uk_pending_order_offer
                     RiderOffer offer = new RiderOffer(
                             com.tomato.live.common.util.IdGenerator.nextId(),
-                            order,
-                            rider,
+                            orderRef,
+                            riderRef,
                             BigDecimal.valueOf(candidate.distanceKm()).setScale(2, RoundingMode.HALF_UP),
                             BigDecimal.valueOf(candidate.score()).setScale(3, RoundingMode.HALF_UP),
                             attempt,
@@ -165,7 +184,7 @@ public class DispatchService {
                     offerRepository.saveAndFlush(offer);
 
                     log.info("Created offer {} for order {} -> rider {} (dist={}km, score={}, attempt={}, expires={})",
-                            offer.getId(), orderId, rider.getId(),
+                            offer.getId(), orderId, candidate.riderId(),
                             offer.getDistanceKm(), offer.getRankScore(), attempt, expiresAt);
                     return Optional.of(offer);
                 }
@@ -173,10 +192,9 @@ public class DispatchService {
         }
 
         // No eligible rider available across all radius tiers -> backoff retry
-        int attempts = order.getDispatchAttempts() + 1;
-        order.setDispatchAttempts(attempts);
-        order.setCurrentRadiusM((int) Math.round(RADIUS_TIERS_KM.get(RADIUS_TIERS_KM.size() - 1) * 1000.0));
-        orderRepository.save(order);
+        int attempts = currentAttempts + 1;
+        int maxRadiusM = (int) Math.round(RADIUS_TIERS_KM.get(RADIUS_TIERS_KM.size() - 1) * 1000.0);
+        orderRepository.updateDispatchMetadata(orderId, attempts, maxRadiusM);
 
         if (attempts <= MAX_DISPATCH_ATTEMPTS) {
             scheduleRetry(orderId, attempts);
@@ -188,8 +206,7 @@ public class DispatchService {
         return Optional.empty();
     }
 
-    private RankedCandidate scoreCandidate(RedisGeoService.NearbyRider nearby, double maxRadiusKm) {
-        Rider rider = riderRepository.findById(nearby.riderId()).orElse(null);
+    private RankedCandidate scoreCandidate(RedisGeoService.NearbyRider nearby, Rider rider, double maxRadiusKm) {
         if (rider == null) {
             return null;
         }

@@ -41,4 +41,17 @@ public final class RestaurantDtos {
             @Size(max = 64) String category,
             @Size(max = 512) String imageUrl
     ) {}
+
+    public record UpdateMenuItemRequest(
+            @Size(max = 160) String name,
+            @Size(max = 1000) String description,
+            @DecimalMin("0.00") BigDecimal price,
+            Boolean available,
+            @Size(max = 64) String category,
+            @Size(max = 512) String imageUrl
+    ) {}
+
+    public record AvailabilityPatchRequest(
+            boolean available
+    ) {}
 }
