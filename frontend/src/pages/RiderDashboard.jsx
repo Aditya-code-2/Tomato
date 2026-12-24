@@ -15,13 +15,15 @@ import {
   ShieldCheck,
   LocateFixed,
 } from 'lucide-react';
-import { api, DEMO_MODE_ENABLED, getApiError, shortId } from '../api/client';
+import { api, DEMO_MODE_ENABLED, formatOrderCode, getApiError, shortId } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 import { RiderShell } from '../components/shells/RiderShell';
 import { StatusBadge } from '../components/StatusBadge';
 import { LiveMap } from '../components/LiveMap';
 import { WrongPortalNotice } from '../components/WrongPortalNotice';
+import { AddressPickerModal } from '../components/AddressPickerModal';
+import { reverseGeocode } from '../utils/geocoding';
 
 export function RiderDashboard() {
   const { user, setSession, sandbox, setSandbox } = useAuthStore();
@@ -31,6 +33,9 @@ export function RiderDashboard() {
   const [autoGps, setAutoGps] = useState(true);
   const [lat, setLat] = useState(28.6312);
   const [lng, setLng] = useState(77.2175);
+  const [locationLabel, setLocationLabel] = useState('Connaught Place');
+  const [locationAddress, setLocationAddress] = useState('Connaught Place, New Delhi');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [offers, setOffers] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
   const [lastPingAt, setLastPingAt] = useState(null);
@@ -49,6 +54,11 @@ export function RiderDashboard() {
         const realLat = Number(pos.coords.latitude.toFixed(6));
         const realLng = Number(pos.coords.longitude.toFixed(6));
         await sendGpsPing(realLat, realLng, false);
+        const resolved = await reverseGeocode(realLat, realLng);
+        if (resolved) {
+          setLocationLabel(resolved.label);
+          setLocationAddress(resolved.address);
+        }
         setLocating(false);
       },
       (err) => {
@@ -404,7 +414,7 @@ export function RiderDashboard() {
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div className="rounded-xl bg-stone-50 border border-stone-100 p-2.5">
                           <div className="text-[10px] font-bold uppercase text-stone-400">Order ID</div>
-                          <div className="font-mono font-bold text-ink mt-0.5">#{shortId(offer.order_id)}</div>
+                          <div className="font-mono font-bold text-ink mt-0.5">#{formatOrderCode(offer.order_id)}</div>
                         </div>
                         <div className="rounded-xl bg-stone-50 border border-stone-100 p-2.5">
                           <div className="text-[10px] font-bold uppercase text-stone-400">Offer ID</div>
@@ -469,36 +479,31 @@ export function RiderDashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
-                    Latitude
-                  </label>
-                  <input
-                    type="number"
-                    step="0.0005"
-                    value={lat}
-                    onChange={(e) => setLat(Number(e.target.value))}
-                    className="w-full rounded-xl border border-stone-200 bg-stone-50/50 px-3 py-2.5 text-xs font-mono tabular focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
-                  />
+              <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <MapPin className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-ink truncate">{locationLabel}</div>
+                    <div className="text-[11px] text-stone-500 truncate">{locationAddress}</div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1">
-                    Longitude
-                  </label>
-                  <input
-                    type="number"
-                    step="0.0005"
-                    value={lng}
-                    onChange={(e) => setLng(Number(e.target.value))}
-                    className="w-full rounded-xl border border-stone-200 bg-stone-50/50 px-3 py-2.5 text-xs font-mono tabular focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="shrink-0 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-stone-200 text-xs font-bold text-emerald-800 transition-colors"
+                >
+                  Change Area
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   onClick={() => sendGpsPing(lat, lng)}
                   className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-950 hover:bg-emerald-900 text-white text-xs font-bold active:scale-95 transition-all"
                 >
-                  <Navigation className="w-3.5 h-3.5" /> Ping Now
+                  <Navigation className="w-3.5 h-3.5" /> Update My Location
                 </button>
                 <button
                   onClick={() => setAutoGps((v) => !v)}
@@ -509,7 +514,7 @@ export function RiderDashboard() {
                   }`}
                 >
                   <Radio className={`w-3.5 h-3.5 ${autoGps ? 'animate-pulse' : ''}`} />
-                  {autoGps ? 'Stop Auto' : 'Auto 5s'}
+                  {autoGps ? 'Live Tracking ON' : 'Start Live Tracking'}
                 </button>
               </div>
             </div>
@@ -541,7 +546,7 @@ export function RiderDashboard() {
                             {d.restaurant_name}
                           </div>
                           <div className="text-[11px] font-mono text-stone-400 mt-0.5">
-                            Order #{shortId(d.id)}
+                            Order #{formatOrderCode(d.id)}
                           </div>
                         </div>
                         <StatusBadge value={d.status} />
@@ -572,6 +577,18 @@ export function RiderDashboard() {
           </div>
         </div>
       )}
+
+      <AddressPickerModal
+        open={pickerOpen}
+        title="Set Your Current Location"
+        value={{ label: locationLabel, address: locationAddress, lat, lng }}
+        onClose={() => setPickerOpen(false)}
+        onSave={async (loc) => {
+          setLocationLabel(loc.label);
+          setLocationAddress(loc.address);
+          await sendGpsPing(loc.lat, loc.lng, false);
+        }}
+      />
     </RiderShell>
   );
 }

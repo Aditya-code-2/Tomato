@@ -35,7 +35,7 @@ import {
   getApiError,
   formatCurrency,
   formatEta,
-  shortId,
+  formatOrderCode,
   generateIdempotencyKey,
 } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
@@ -683,7 +683,9 @@ export function CustomerDashboard() {
             <div className="p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <StatusBadge value={snapshot.status} />
-                <span className="text-xs font-mono text-stone-400">ORDER #{shortId(snapshot.order_id)}</span>
+                <span className="text-xs font-mono font-bold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-lg">
+                  #{formatOrderCode(snapshot.order_id)}
+                </span>
               </div>
 
               <OrderStepper status={snapshot.status} />
@@ -1217,7 +1219,7 @@ export function CustomerDashboard() {
                         <span className="text-sm font-bold text-ink">{o.restaurant_name}</span>
                         <StatusBadge value={o.status} />
                       </div>
-                      <span className="text-[11px] font-mono text-stone-400">#{shortId(o.id)}</span>
+                      <span className="text-[11px] font-mono font-semibold text-stone-400">#{formatOrderCode(o.id)}</span>
                     </div>
                   </button>
                   <div className="flex items-center gap-3">
@@ -1529,23 +1531,19 @@ export function CustomerDashboard() {
         }}
       />
 
-      {/* Floating AI Concierge */}
-      {snapshot && (
-        <>
-          <button
-            onClick={() => setChatOpen((v) => !v)}
-            className="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-float flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
-            title="AI Support Concierge"
-          >
-            {chatOpen ? <X className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
-          </button>
+      {/* Floating AI Concierge — always available! */}
+      <button
+        onClick={() => setChatOpen((v) => !v)}
+        className="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-float flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
+        title="AI Support Concierge"
+      >
+        {chatOpen ? <X className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
+      </button>
 
-          {chatOpen && (
-            <div className="fixed bottom-24 right-5 z-40 w-[92vw] max-w-sm h-[480px] animate-scale-in">
-              <SupportChat orderId={snapshot.order_id} />
-            </div>
-          )}
-        </>
+      {chatOpen && (
+        <div className="fixed bottom-24 right-5 z-40 w-[92vw] max-w-sm h-[480px] animate-scale-in">
+          <SupportChat orderId={snapshot?.order_id} />
+        </div>
       )}
     </CustomerShell>
   );

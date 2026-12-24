@@ -110,7 +110,32 @@ export function formatEta(seconds, status) {
 
 export function shortId(id) {
   if (!id) return '—';
-  return id.length > 10 ? `${id.slice(0, 8)}…` : id;
+  return id.length > 8 ? id.slice(0, 6).toUpperCase() : id.toUpperCase();
+}
+
+const ORDER_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/**
+ * Generates the exact same short unique order code (e.g. "TMT-8K4P2M")
+ * as backend OrderCodeUtil.toShortCode(orderId) — consistent across all 4 portals.
+ */
+export function formatOrderCode(orderId) {
+  if (!orderId) return '—';
+  const str = String(orderId).trim();
+  if (/^TMT-[A-Z0-9]{6}$/.test(str)) return str;
+  const bytes = new TextEncoder().encode(str);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= bytes[i];
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  const chars = new Array(6);
+  let val = hash >>> 0;
+  for (let i = 5; i >= 0; i--) {
+    chars[i] = ORDER_CODE_ALPHABET[val & 31];
+    val >>>= 5;
+  }
+  return `TMT-${chars.join('')}`;
 }
 
 export function generateIdempotencyKey(prefix = 'ord') {

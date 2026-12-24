@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react';
-import { api, getApiError, formatCurrency, shortId } from '../api/client';
+import { api, getApiError, formatCurrency, formatOrderCode, shortId } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 import { AdminShell } from '../components/shells/AdminShell';
@@ -326,7 +326,7 @@ export function AdminDashboard() {
                       {allOrders.map((o) => (
                         <tr key={o.id} className="hover:bg-white/[0.03] transition-colors">
                           <td className="py-3 pl-6 pr-4 font-mono text-xs text-slate-200">
-                            #{shortId(o.id)}
+                            #{formatOrderCode(o.id)}
                           </td>
                           <td className="py-3 pr-4 text-xs font-semibold text-white">
                             {o.restaurant_name}
@@ -387,7 +387,7 @@ export function AdminDashboard() {
                       {delayed.map((d) => (
                         <tr key={d.order_id} className="hover:bg-white/[0.03] transition-colors">
                           <td className="py-3.5 pl-6 pr-4 font-mono text-xs text-slate-200">
-                            #{shortId(d.order_id)}
+                            #{formatOrderCode(d.order_id)}
                           </td>
                           <td className="py-3.5 pr-4"><StatusBadge value={d.status} /></td>
                           <td className="py-3.5 pr-4"><StatusBadge value={d.delay_category} /></td>

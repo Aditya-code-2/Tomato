@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Flame, ShieldCheck, Radio, Sparkles, Lock } from 'lucide-react';
+import { ArrowLeft, Flame, ShieldCheck, Radio, Sparkles, Lock, MapPin } from 'lucide-react';
 import { api, getApiError } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
+import { AddressPickerModal } from '../components/AddressPickerModal';
 import { FOOD_IMAGES, handleImgError } from '../utils/media';
 
 const PORTAL_META = {
@@ -54,8 +55,13 @@ export function AuthPage() {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [restaurantName, setRestaurantName] = useState('');
-  const [lat, setLat] = useState('28.6315');
-  const [lng, setLng] = useState('77.2167');
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
+  const [restaurantLocation, setRestaurantLocation] = useState({
+    label: 'Connaught Place',
+    address: 'Connaught Place, New Delhi',
+    lat: 28.6315,
+    lng: 77.2167,
+  });
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -95,8 +101,9 @@ export function AuthPage() {
         };
         if (portalRole === 'RESTAURANT') {
           payload.restaurantName = restaurantName || fullName;
-          payload.lat = Number(lat);
-          payload.lng = Number(lng);
+          payload.address = restaurantLocation.address;
+          payload.lat = Number(restaurantLocation.lat);
+          payload.lng = Number(restaurantLocation.lng);
         }
         if (portalRole === 'RIDER') {
           payload.capacity = 2;
@@ -259,15 +266,22 @@ export function AuthPage() {
                           placeholder="Spice Route Kitchen"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] font-bold uppercase text-stone-400 mb-1">Lat</label>
-                          <input value={lat} onChange={(e) => setLat(e.target.value)} className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs font-mono" />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold uppercase text-stone-400 mb-1">Lng</label>
-                          <input value={lng} onChange={(e) => setLng(e.target.value)} className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs font-mono" />
-                        </div>
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1.5">Restaurant Location</label>
+                        <button
+                          type="button"
+                          onClick={() => setLocationPickerOpen(true)}
+                          className="w-full rounded-xl border border-stone-200 hover:border-brand-400 bg-stone-50/70 hover:bg-brand-50/40 px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MapPin className="w-4 h-4 text-brand-600 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-ink truncate">{restaurantLocation.label}</div>
+                              <div className="text-[11px] text-stone-500 truncate">{restaurantLocation.address}</div>
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold text-brand-600 shrink-0">Change</span>
+                        </button>
                       </div>
                     </>
                   )}
@@ -314,6 +328,14 @@ export function AuthPage() {
           </div>
         </div>
       </div>
+
+      <AddressPickerModal
+        open={locationPickerOpen}
+        title="Select Restaurant Location"
+        value={restaurantLocation}
+        onClose={() => setLocationPickerOpen(false)}
+        onSave={(loc) => setRestaurantLocation(loc)}
+      />
     </div>
   );
 }

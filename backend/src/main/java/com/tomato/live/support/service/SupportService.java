@@ -61,7 +61,19 @@ public class SupportService {
 
     @Transactional
     public SupportDtos.AskSupportResponse ask(UserPrincipal principal, SupportDtos.AskSupportRequest request) {
-        String orderId = resolveOrderId(principal, request.orderId());
+        String orderId = resolveOrderIdOrNull(principal, request.orderId());
+        if (orderId == null) {
+            // Friendly grounded response when customer has no orders yet (instead of 404 crash)
+            return new SupportDtos.AskSupportResponse(
+                    IdGenerator.nextId(),
+                    null,
+                    "You don't have any active orders yet! Browse kitchens on the Customer Portal, add dishes to your cart, and place an order — I'll track live status, rider GPS, ETA, and delays right here.",
+                    "NONE",
+                    llmClient.providerName(),
+                    true,
+                    List.of()
+            );
+        }
         Order order = toolExecutor.loadAuthorizedOrder(principal, orderId);
 
         RedisGeoService.RiderPresenceSnapshot presence = null;
@@ -108,7 +120,7 @@ public class SupportService {
         );
     }
 
-    private String resolveOrderId(UserPrincipal principal, String suppliedOrderId) {
+    private String resolveOrderIdOrNull(UserPrincipal principal, String suppliedOrderId) {
         if (suppliedOrderId != null && !suppliedOrderId.isBlank()) {
             return suppliedOrderId.trim();
         }
@@ -119,8 +131,7 @@ public class SupportService {
                 .stream()
                 .findFirst()
                 .map(Order::getId)
-                .orElseThrow(() -> new ResourceNotFoundException("NO_ORDERS_FOUND",
-                        "No orders found for this customer"));
+                .orElse(null);
     }
 
     private SupportConversation resolveOrCreateConversation(Order order,

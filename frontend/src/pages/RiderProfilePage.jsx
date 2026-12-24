@@ -12,7 +12,7 @@ import {
   LogOut,
   PackageCheck,
 } from 'lucide-react';
-import { api, getApiError, shortId } from '../api/client';
+import { api, formatOrderCode, getApiError, shortId } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 import { RiderShell } from '../components/shells/RiderShell';
@@ -317,7 +317,7 @@ export function RiderProfilePage() {
                 <div key={d.id} className="py-3.5 flex items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-bold text-ink">{d.restaurant_name}</div>
-                    <div className="text-[11px] font-mono text-stone-400">#{shortId(d.id)}</div>
+                    <div className="text-[11px] font-mono text-stone-400">#{formatOrderCode(d.id)}</div>
                   </div>
                   <StatusBadge value={d.status} />
                 </div>

@@ -18,7 +18,7 @@ import {
   Power,
   Image as ImageIcon,
 } from 'lucide-react';
-import { api, DEMO_MODE_ENABLED, getApiError, formatCurrency, shortId } from '../api/client';
+import { api, DEMO_MODE_ENABLED, getApiError, formatCurrency, formatOrderCode, shortId } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 import { KitchenShell } from '../components/shells/KitchenShell';
@@ -449,7 +449,7 @@ export function RestaurantDashboard() {
                               <div>
                                 <div className="flex items-center gap-2">
                                   <span className="text-[11px] font-mono font-bold text-zinc-900 bg-stone-100 px-2 py-0.5 rounded-md">
-                                    #{shortId(o.id)}
+                                    #{formatOrderCode(o.id)}
                                   </span>
                                   <span className="inline-flex items-center gap-1 text-[11px] text-stone-400 font-medium">
                                     <Clock className="w-3 h-3" /> {formatElapsed(o.created_at || o.updated_at)}

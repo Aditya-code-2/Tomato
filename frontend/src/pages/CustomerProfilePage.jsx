@@ -15,7 +15,7 @@ import {
   Trash2,
   RotateCcw,
 } from 'lucide-react';
-import { api, getApiError, formatCurrency, shortId } from '../api/client';
+import { api, getApiError, formatCurrency, formatOrderCode, shortId } from '../api/client';
 import { useAuthStore } from '../store/useAuthStore';
 import { useCartStore } from '../store/useCartStore';
 import { useToastStore } from '../store/useToastStore';
@@ -310,7 +310,7 @@ export function CustomerProfilePage() {
                           <span className="text-sm font-extrabold text-ink">{o.restaurant_name}</span>
                           <StatusBadge value={o.status} />
                         </div>
-                        <div className="text-[11px] font-mono text-stone-400">#{shortId(o.id)} • {o.items?.length || 0} item(s)</div>
+                        <div className="text-[11px] font-mono text-stone-400">#{formatOrderCode(o.id)} • {o.items?.length || 0} item(s)</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -352,9 +352,6 @@ export function CustomerProfilePage() {
                       {active && <CheckCircle2 className="w-4 h-4 text-brand-600" />}
                     </div>
                     <p className="text-xs text-stone-500">{addr.address}</p>
-                    <div className="text-[11px] font-mono text-stone-400">
-                      {Number(addr.lat).toFixed(4)}, {Number(addr.lng).toFixed(4)}
-                    </div>
                     {!active && (
                       <button
                         onClick={() => {
