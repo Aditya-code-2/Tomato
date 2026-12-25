@@ -1,7 +1,11 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/useAuthStore';
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const rawApiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+export const API_BASE_URL =
+  rawApiBaseUrl && !/^https?:\/\//i.test(rawApiBaseUrl)
+    ? `https://${rawApiBaseUrl}`
+    : rawApiBaseUrl;
 
 /**
  * Controls dev/eval demo shortcuts ("Start Instant Demo", "Launch Demo Kitchen", etc.).
