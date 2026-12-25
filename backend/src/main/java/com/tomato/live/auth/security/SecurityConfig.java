@@ -87,10 +87,15 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        List<String> origins = properties.cors() != null && properties.cors().allowedOrigins() != null
+        List<String> rawOrigins = properties.cors() != null && properties.cors().allowedOrigins() != null
                 ? properties.cors().allowedOrigins()
-                : List.of("http://localhost:5173", "http://localhost:3000");
-        config.setAllowedOrigins(origins);
+                : List.of("http://localhost:5173", "http://localhost:3000", "https://*.vercel.app");
+        List<String> originPatterns = rawOrigins.stream()
+                .filter(origin -> origin != null && !origin.isBlank())
+                .map(String::trim)
+                .map(origin -> origin.endsWith("/") ? origin.substring(0, origin.length() - 1) : origin)
+                .toList();
+        config.setAllowedOriginPatterns(originPatterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Trace-Id", "X-Signature"));
         config.setExposedHeaders(List.of("X-Trace-Id"));

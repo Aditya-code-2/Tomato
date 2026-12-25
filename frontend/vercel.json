@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://tomato-production-5b5aa1f3.up.railway.app/api/:path*"
+    },
+    {
+      "source": "/actuator/:path*",
+      "destination": "https://tomato-production-5b5aa1f3.up.railway.app/actuator/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
