@@ -67,7 +67,11 @@ public class OutboxRelay {
             int minor = meta.getDatabaseMinorVersion();
 
             boolean isMariaDb = product.contains("mariadb") || version.contains("mariadb");
-            if (isMariaDb) {
+            boolean isTiDb = product.contains("tidb") || version.contains("tidb");
+            if (isTiDb) {
+                // TiDB reports MySQL 8.0 metadata but does not support FOR UPDATE SKIP LOCKED.
+                supportsSkipLocked = false;
+            } else if (isMariaDb) {
                 supportsSkipLocked = major > 10 || (major == 10 && minor >= 6);
             } else if (product.contains("mysql")) {
                 supportsSkipLocked = major >= 8;
