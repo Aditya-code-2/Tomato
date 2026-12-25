@@ -1,6 +1,12 @@
 # Tomato Live — Production-Grade Food Delivery Platform
 
-A scalable, concurrency-safe food delivery backend and multi-portal React frontend inspired by Swiggy and Zomato. Built with **Java 17**, **Spring Boot 3.3.10**, **MySQL 8 / MariaDB 10.4**, **Redis 7 GEO**, **RabbitMQ 3.13**, and **React 18 + Tailwind CSS**.
+A scalable, concurrency-safe food delivery backend and multi-portal React frontend inspired by Swiggy and Zomato. Built with **Java 17**, **Spring Boot 3.3.10**, **MySQL 8 / TiDB Cloud**, **Redis 7 GEO**, **RabbitMQ 3.13**, and **React 18 + Tailwind CSS**.
+
+- **Live Frontend (Vercel):** https://frontend-r16e.vercel.app/
+- **Live Backend API (Railway):** https://tomato-production-5b5aa1f3.up.railway.app
+- **Live OpenAPI / Swagger Docs:** https://tomato-production-5b5aa1f3.up.railway.app/docs
+- **System Architecture & Trade-Offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Architecture Decision Records:** [docs/ADRs.md](docs/ADRs.md)
 
 ---
 
@@ -114,8 +120,67 @@ See **[load-tests/BENCHMARK_REPORT.md](load-tests/BENCHMARK_REPORT.md)** and **`
 
 ---
 
+## Environment Variables (`.env.example`)
+All configuration and secrets are injected via environment variables — **never hardcoded in source control**. Copy [`.env.example`](.env.example) to `.env` for local runs or configure variables in Railway/Vercel dashboards.
+
+| Variable | Purpose |
+|---|---|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | MySQL 8 / TiDB Cloud JDBC connection |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Redis GEO, presence & Pub/Sub |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | RabbitMQ dispatch queues (`5671` + TLS for CloudAMQP) |
+| `JWT_SECRET` | Cryptographically random signing key (32+ bytes) |
+| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 webhook verification secret |
+| `EVAL_HOOKS_ENABLED` | Enables `/api/eval/actors` (`false` in production) |
+| `CORS_ALLOWED_ORIGINS` | Allowed frontend origin patterns |
+| `VITE_API_BASE_URL` | Frontend backend origin (`https://...`, empty for same-origin proxy) |
+| `VITE_DEMO_MODE` | Shows/hides dev demo buttons (`false` in production) |
+
+---
+
+## Test Logins (Live Demo & Seeded Data)
+Seeded via idempotent SQL scripts in [`seed-data/`](seed-data/README.md) (**12 kitchens, 96 food items, 15 riders, 5 customers, 1 admin**).
+
+> **Note:** Each portal is strictly role-isolated (`403 PORTAL_ROLE_MISMATCH` if you sign in on the wrong portal). Demo password for seeded accounts: **`Tomato@123`** *(rotate/lock before real commercial launch)*.
+
+| Portal | Route | Sample Email |
+|---|---|---|
+| Customer | `/customer` | `customer1.cp@tomato.live` *(through `customer5.km@tomato.live`)* |
+| Kitchen (Restaurant) | `/restaurant` | `daryaganj.cp@tomato.live`, `nizams.cp@tomato.live`, `saravana.cp@tomato.live`, `karolbagh.kb@tomato.live` *(8 more in `seed-data/README.md`)* |
+| Rider | `/rider` | `rider1.cp@tomato.live` *(through `rider15.cp@tomato.live`)* |
+| Admin Ops | `/admin` | `admin@tomato.live` |
+
+---
+
+## Feature Status (Honest Snapshot)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Auth, JWT Rotation, RBAC & Cross-Portal Login Lock | **Live & Verified** | BCrypt-12, `expectedRole` enforced server-side |
+| Order Lifecycle, Idempotency & State Machine | **Live & Verified** | `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` |
+| Async Dispatch (Outbox + RabbitMQ + Redis GEO) | **Live & Verified** | TiDB-compatible `OutboxRelay`, `30s` offer expiry, DLQ |
+| Rider 5s GPS Tracking & 60s Stale Sweeper | **Live & Verified** | Zero MySQL writes on GPS pings |
+| Real-Time SSE Tracking & Honest ETA | **Live & Verified** | Redis Pub/Sub fan-out via `SseConnectionHub` |
+| Payment Webhook (HMAC-SHA256 + Replay Guard) | **Live (Mock Provider)** | Real cryptographic verification; live Razorpay/Stripe gateway not yet integrated |
+| AI Customer Support (5 Read-Only Tools) | **Live (Deterministic Mode)** | Grounded tool-calling active; optional `OpenAiCompatibleLlmClient` ready for external LLM key |
+| 4 Isolated React Portals + Profile Pages + Menu CRUD | **Live & Verified** | Free OSM/ArcGIS maps, Nominatim search, OSRM road polylines |
+| 300-Order Concurrency & Chaos Test Suite | **Verified (51/51 tests)** | `0` double-assignments, `0` capacity breaches |
+| 500,000 Concurrent Users Load Proof | **Architecture Target Only** | NOT proven on local/free-tier hardware; see `load-tests/BENCHMARK_REPORT.md` |
+
+---
+
+## AI Usage Log
+AI coding assistance was used iteratively during development as an engineering pair programmer:
+- **System Design & Docs:** Drafted initial ER schema, ADRs, `ARCHITECTURE.md`, and capacity sizing breakdowns; validated and adjusted against actual requirements (TiDB `SKIP LOCKED` fallback, Redis Cloud vs Upstash trade-offs).
+- **Backend Implementation & Debugging:** Assisted in scaffolding Spring Boot modules, Flyway `V1`, RabbitMQ topology, HMAC webhook checks, and resolving 3 concurrency bugs discovered by Phase 13 tests (`IdempotencyKey` unique race, isolated webhook claim tx, RBAC ordering in `OrderStateMachine`).
+- **Frontend & Deployment:** Accelerated Tailwind UI refactoring across the 4 portals, zero-key OSM/Nominatim/OSRM map integration, Vercel API proxy/CORS fixes (`VITE_API_BASE_URL` missing `https://`), and live TiDB seeding (caught and fixed FK typo on 23 menu rows).
+- **Verification:** All compilation checks, 51 automated backend tests, production frontend builds, live API health checks, CORS preflights, and seeded data counts were executed and verified directly.
+
+---
+
 ## Documentation & Governance
+- **[System Architecture & Trade-Offs](ARCHITECTURE.md)**
 - **[Architecture Decision Records (ADRs)](docs/ADRs.md)**
+- **[Live Seed Data (`seed-data/`)](seed-data/README.md)**
 - **[Benchmark & Sizing Report](load-tests/BENCHMARK_REPORT.md)**
 - **[CI Pipeline](.github/workflows/ci.yml)**
 - **[Monitoring Dashboards](monitoring/grafana/dashboards/tomato-live-overview.json)**
