@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Radar } from 'lucide-react';
+import { fetchRoadRoute } from '../utils/routing';
 
 function haversineKm(a, b) {
   if (!a || !b) return null;
@@ -69,6 +70,44 @@ export function LiveMap({
   const boundsRef = useRef([]);
   const fallbackUsedRef = useRef(false);
   const [showRadius, setShowRadius] = useState(defaultShowRadius);
+  const [baseRoadRoute, setBaseRoadRoute] = useState(null);
+  const [riderRoadRoute, setRiderRoadRoute] = useState(null);
+
+  // Fetch free OSRM road-following route: Kitchen -> Customer
+  useEffect(() => {
+    if (restaurant?.lat == null || restaurant?.lng == null || customer?.lat == null || customer?.lng == null) {
+      setBaseRoadRoute(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchRoadRoute(
+      { lat: Number(restaurant.lat), lng: Number(restaurant.lng) },
+      { lat: Number(customer.lat), lng: Number(customer.lng) },
+      controller.signal
+    ).then((res) => {
+      if (!controller.signal.aborted) setBaseRoadRoute(res);
+    });
+    return () => controller.abort();
+  }, [restaurant?.lat, restaurant?.lng, customer?.lat, customer?.lng]);
+
+  // Fetch free OSRM road-following route: Rider -> Active Target (Kitchen or Customer)
+  useEffect(() => {
+    const activeDest =
+      orderStatus === 'READY' && restaurant?.lat != null ? restaurant : customer;
+    if (rider?.lat == null || rider?.lng == null || activeDest?.lat == null || activeDest?.lng == null) {
+      setRiderRoadRoute(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchRoadRoute(
+      { lat: Number(rider.lat), lng: Number(rider.lng) },
+      { lat: Number(activeDest.lat), lng: Number(activeDest.lng) },
+      controller.signal
+    ).then((res) => {
+      if (!controller.signal.aborted) setRiderRoadRoute(res);
+    });
+    return () => controller.abort();
+  }, [rider?.lat, rider?.lng, restaurant?.lat, restaurant?.lng, customer?.lat, customer?.lng, orderStatus]);
 
   const liveDistanceKm = useMemo(() => {
     if (!rider?.lat || !rider?.lng) return null;
@@ -203,32 +242,47 @@ export function LiveMap({
       bounds.push(pt);
     }
 
-    // Dashed base route Kitchen -> Customer
+    // Dashed base route Kitchen -> Customer (real road polyline via OSRM, straight-line fallback)
     if (restaurant?.lat != null && customer?.lat != null) {
-      L.polyline(
-        [
-          [Number(restaurant.lat), Number(restaurant.lng)],
-          [Number(customer.lat), Number(customer.lng)],
-        ],
-        {
-          color: theme === 'dark' ? '#94a3b8' : '#18181b',
-          weight: 2.5,
-          opacity: 0.35,
-          dashArray: '6 8',
-        }
-      ).addTo(group);
+      const baseCoords = baseRoadRoute?.coords || [
+        [Number(restaurant.lat), Number(restaurant.lng)],
+        [Number(customer.lat), Number(customer.lng)],
+      ];
+      L.polyline(baseCoords, {
+        color: theme === 'dark' ? '#94a3b8' : '#18181b',
+        weight: baseRoadRoute ? 3 : 2.5,
+        opacity: baseRoadRoute ? 0.45 : 0.3,
+        dashArray: '6 8',
+      }).addTo(group);
     }
 
-    // Active rider marker + solid Zomato-red leg polyline to active target
+    // Active rider marker + solid Zomato-red real road-following polyline
     if (rider?.lat != null && rider?.lng != null) {
       const rPt = [Number(rider.lat), Number(rider.lng)];
       const activeDest =
         orderStatus === 'READY' && restaurant?.lat != null ? restaurant : customer;
       if (activeDest?.lat != null && activeDest?.lng != null) {
-        L.polyline(
-          [rPt, [Number(activeDest.lat), Number(activeDest.lng)]],
-          { color: '#e23744', weight: 4, opacity: 0.85, lineCap: 'round' }
-        ).addTo(group);
+        const legCoords = riderRoadRoute?.coords || [
+          rPt,
+          [Number(activeDest.lat), Number(activeDest.lng)],
+        ];
+        // Subtle white casing for crisp street contrast
+        if (theme !== 'dark') {
+          L.polyline(legCoords, {
+            color: '#ffffff',
+            weight: 7,
+            opacity: 0.9,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(group);
+        }
+        L.polyline(legCoords, {
+          color: '#e23744',
+          weight: 4,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(group);
       }
       L.marker(rPt, {
         icon: createPin('#0f9d58', RIDER_SVG, true, rider.label || 'Rider'),
@@ -283,7 +337,7 @@ export function LiveMap({
     } else if (bounds.length > 1) {
       map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: true });
     }
-  }, [restaurant, restaurants, customer, rider, riders, orderStatus, theme, showRadius, selectable, selectedLocation]);
+  }, [restaurant, restaurants, customer, rider, riders, orderStatus, theme, showRadius, selectable, selectedLocation, baseRoadRoute, riderRoadRoute]);
 
   function recenter() {
     const map = mapRef.current;
@@ -308,11 +362,14 @@ export function LiveMap({
         className={`w-full ${theme === 'dark' ? 'leaflet-dark-tiles' : ''}`}
       />
 
-      {/* Live Distance Overlay */}
-      {liveDistanceKm != null && (
+      {/* Live Distance & Road Time Overlay (OSRM road-snapped, Haversine fallback) */}
+      {(riderRoadRoute || liveDistanceKm != null) && (
         <div className="absolute top-3 left-3 z-[400] inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-950/90 text-white text-xs font-bold backdrop-blur-md shadow-lg">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>{liveDistanceKm.toFixed(1)} km away</span>
+          <span>
+            {(riderRoadRoute?.distanceKm ?? liveDistanceKm).toFixed(1)} km
+            {riderRoadRoute?.durationMin ? ` • ~${riderRoadRoute.durationMin} min` : ''}
+          </span>
           <span className="text-zinc-400 font-medium">
             {orderStatus === 'READY' ? 'to kitchen' : 'to drop'}
           </span>
